@@ -1,0 +1,118 @@
+<resources>
+    <string name="app_name">Bhasha</string>
+    <string name="app_tagline">Offline Translator</string>
+
+    <!-- Navigation -->
+    <string name="nav_translate">Translate</string>
+    <string name="nav_history">History</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Translate screen -->
+    <string name="status_online">Online</string>
+    <string name="status_offline_ready">Offline Ready</string>
+    <string name="status_offline">Offline</string>
+    <string name="action_manage_models">Offline Models</string>
+    <string name="action_manage_models_cd">Open offline model manager</string>
+    <string name="auto_detect">Auto-detect</string>
+    <string name="select_source_language">Select source language</string>
+    <string name="select_target_language">Select target language</string>
+    <string name="swap_languages_cd">Swap source and target languages</string>
+    <string name="input_placeholder">Enter text to translate…</string>
+    <string name="clear_input_cd">Clear source text</string>
+    <string name="action_translate">Translate</string>
+    <string name="translating_label">Translating…</string>
+    <string name="detected_language_prefix">Detected: %1$s</string>
+    <string name="translation_label">Translation</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_share">Share</string>
+    <string name="share_chooser_title">Share translation</string>
+    <string name="offline_pair_ready">On-device · works offline</string>
+    <string name="action_download_model">Download model</string>
+    <string name="action_download_missing_models">Download models</string>
+    <string name="quick_phrases_label">Try a phrase</string>
+    <string name="char_count_format">%1$d chars</string>
+    <string name="instant_translate_live_badge">Live</string>
+
+    <!-- Errors -->
+    <string name="error_empty_input">Please enter some text to translate.</string>
+    <string name="error_model_not_downloaded">%1$s model is not downloaded yet.</string>
+    <string name="error_models_not_downloaded">%1$s and %2$s models are not downloaded yet.</string>
+    <string name="error_no_internet_download">Internet connection is required to download language models.</string>
+    <string name="error_model_download_failed">Failed to download %1$s model. Please check your connection and try again.</string>
+    <string name="error_model_delete_failed">Could not delete %1$s model.</string>
+    <string name="error_unsupported_pair">This language pair is not supported for on-device translation.</string>
+    <string name="error_auto_detect_failed">Could not detect the source language automatically. Please pick a source language.</string>
+    <string name="error_translation_failed">Translation failed on device. Please verify the models are downloaded and try again.</string>
+
+    <!-- Model manager -->
+    <string name="models_screen_title">Offline Models</string>
+    <string name="models_back_cd">Navigate back</string>
+    <string name="models_banner_title">100% On-Device Translation</string>
+    <string name="models_banner_body">Models download over the internet once (~30 MB each). Afterward, translation works completely offline with zero data leaving your phone.</string>
+    <string name="models_search_placeholder">Search languages…</string>
+    <string name="models_priority_section">Priority Pair</string>
+    <string name="models_downloaded_section">Downloaded (%1$d)</string>
+    <string name="models_all_section">All Languages (%1$d)</string>
+    <string name="model_status_offline">Offline</string>
+    <string name="model_status_downloading">Downloading…</string>
+    <string name="model_status_not_downloaded">Not downloaded</string>
+    <string name="model_size_approx">~%1$d MB</string>
+    <string name="model_size_english_bundled">~%1$d MB · Base</string>
+    <string name="action_download_cd">Download %1$s model</string>
+    <string name="action_delete_cd">Delete %1$s model</string>
+    <string name="models_empty_search">No languages match “%1$s”</string>
+    <string name="models_offline_notice">You are currently offline. Reconnect to the internet to download new language models.</string>
+    <string name="model_downloaded_toast">%1$s model is ready for offline use</string>
+    <string name="model_deleted_toast">%1$s model removed</string>
+    <string name="delete_model_dialog_title">Remove %1$s model?</string>
+    <string name="delete_model_dialog_body">You will need an internet connection to download it again for offline translation.</string>
+
+    <!-- Language picker -->
+    <string name="language_picker_search">Search language or script…</string>
+    <string name="language_picker_auto_desc">Automatically identify source text on device</string>
+    <string name="language_picker_close_cd">Close language picker</string>
+    <string name="language_picker_empty">No languages found</string>
+
+    <!-- History screen -->
+    <string name="history_title">History</string>
+    <string name="history_clear_all">Clear All</string>
+    <string name="history_empty_title">No translations yet</string>
+    <string name="history_empty_subtitle">Your on-device translations appear here so you can quickly reuse them—even offline.</string>
+    <string name="history_empty_art_cd">Minimal illustration of two offline translation cards</string>
+    <string name="history_delete_item_cd">Delete translation from history</string>
+    <string name="history_clear_dialog_title">Clear all history?</string>
+    <string name="history_clear_dialog_body">This permanently removes all saved translations from this device.</string>
+    <string name="history_cleared_snackbar">Translation history cleared</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_ok">OK</string>
+
+    <!-- Settings screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_translation">Translation</string>
+    <string name="settings_instant_translate_title">Instant translate</string>
+    <string name="settings_instant_translate_subtitle">Translate automatically as you type</string>
+    <string name="settings_section_defaults">Default Languages</string>
+    <string name="settings_default_source">Default source language</string>
+    <string name="settings_default_target">Default target language</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme_label">App theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_section_offline_data">Offline Data</string>
+    <string name="settings_manage_models">Manage Offline Models</string>
+    <string name="settings_manage_models_subtitle">%1$d language models ready offline</string>
+    <string name="settings_clear_history">Clear Translation History</string>
+    <string name="settings_clear_history_subtitle">%1$d saved translations on device</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_about_title">About Bhasha</string>
+    <string name="settings_about_privacy_title">Privacy-First &amp; Local</string>
+    <string name="settings_about_privacy_body">No user text is ever sent to any server. Bhasha has zero ads, zero analytics, and zero tracking. Translation history and preferences stay exclusively on your device.</string>
+    <string name="settings_about_limitation_title">Offline Model Notice</string>
+    <string name="settings_about_limitation_body">Powered by Google ML Kit On-Device Translation. Models are downloaded on demand (~30 MB per language) and are not bundled inside the APK. On-device neural models trade some nuance and idioms compared to cloud translators in exchange for full offline availability and privacy. Auto-detect works offline on device using ML Kit Language Identification.</string>
+    <string name="settings_version_label">Version %1$s</string>
+</resources>

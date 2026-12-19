@@ -1,0 +1,37 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Dark Mode (OLED-friendly)
+val ObsidianBackground = Color(0xFF0E1014)
+val ElevatedSlate = Color(0xFF161A22)
+val SlateOutputCard = Color(0xFF1A2230)
+val SlateSurfaceHigh = Color(0xFF1E2430)
+val SlateBorder = Color(0xFF242936)
+val CalmElectricBlue = Color(0xFF4C9AFF)
+val CalmElectricBlueContainer = Color(0xFF152A4A)
+val SoftEmerald = Color(0xFF34D399)
+val SoftEmeraldContainer = Color(0xFF103028)
+val AmberWarning = Color(0xFFFBBF24)
+val AmberWarningContainer = Color(0xFF33270F)
+val SoftCoralError = Color(0xFFF87171)
+val SoftCoralErrorContainer = Color(0xFF3A181A)
+val CrispOffWhite = Color(0xFFF1F5F9)
+val MutedSlate = Color(0xFF94A3B8)
+
+// Light Mode
+val CleanSnow = Color(0xFFF8FAFC)
+val PureWhite = Color(0xFFFFFFFF)
+val LightOutputTint = Color(0xFFEFF5FF)
+val LightSurfaceHigh = Color(0xFFF1F5F9)
+val LightBorder = Color(0xFFE2E8F0)
+val RoyalBlue = Color(0xFF2563EB)
+val RoyalBlueContainer = Color(0xFFDBEAFE)
+val DeepEmerald = Color(0xFF059669)
+val DeepEmeraldContainer = Color(0xFFD1FAE5)
+val DeepAmber = Color(0xFFB45309)
+val DeepAmberContainer = Color(0xFFFEF3C7)
+val CrispRed = Color(0xFFDC2626)
+val CrispRedContainer = Color(0xFFFEE2E2)
+val DeepCharcoal = Color(0xFF0F172A)
+val CoolSlate = Color(0xFF475569)

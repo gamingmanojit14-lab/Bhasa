@@ -1,0 +1,6 @@
+{
+  "name": "Bhasha",
+  "description": "Privacy-first offline translator powered by on-device ML Kit models with Bangla ↔ English priority support, history, and customizable themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
