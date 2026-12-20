@@ -115,4 +115,23 @@
     <string name="settings_about_limitation_title">Offline Model Notice</string>
     <string name="settings_about_limitation_body">Powered by Google ML Kit On-Device Translation. Models are downloaded on demand (~30 MB per language) and are not bundled inside the APK. On-device neural models trade some nuance and idioms compared to cloud translators in exchange for full offline availability and privacy. Auto-detect works offline on device using ML Kit Language Identification.</string>
     <string name="settings_version_label">Version %1$s</string>
+
+    <!-- Diagnostics strip -->
+    <string name="diag_ram_label">RAM</string>
+    <string name="diag_cpu_label">CPU</string>
+    <string name="diag_gpu_label">GPU</string>
+    <string name="diag_bat_label">BAT</string>
+    <string name="diag_expand_cd">Show detailed performance diagnostics</string>
+    <string name="diag_collapse_cd">Hide detailed performance diagnostics</string>
+    <string name="diag_panel_title">Live Device Diagnostics</string>
+    <string name="diag_detail_ram">Memory (App PSS)</string>
+    <string name="diag_detail_ram_fmt">%1$d MB (N:%2$d · J:%3$d) · Sys %4$d%%</string>
+    <string name="diag_detail_cpu">CPU (Process)</string>
+    <string name="diag_detail_cpu_fmt">%1$s across %2$d cores</string>
+    <string name="diag_detail_gpu">GPU / Render</string>
+    <string name="diag_detail_gpu_fmt">%1$d%% · %2$d fps (%3$s ms)</string>
+    <string name="diag_detail_gpu_idle">Idle (0 fps)</string>
+    <string name="diag_detail_battery">Battery</string>
+    <string name="diag_charging">Charging</string>
+    <string name="diag_gpu_disclaimer">GPU load is estimated from live UI frame timing (Choreographer); Android restricts raw hardware GPU counters for regular apps.</string>
 </resources>

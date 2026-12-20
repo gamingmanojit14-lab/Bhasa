@@ -81,6 +81,7 @@ import com.example.domain.model.SupportedLanguages
 import com.example.domain.model.TranslationError
 import com.example.ui.components.AnimatedSwapButton
 import com.example.ui.components.ConnectivityPillBadge
+import com.example.ui.components.DiagnosticsStrip
 import com.example.ui.components.LanguagePickerBottomSheet
 import com.example.ui.components.LanguageSelectorPill
 import com.example.ui.components.pressScale
@@ -183,8 +184,11 @@ fun TranslateScreen(
                     .widthIn(max = 720.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                // Compact real-time RAM / CPU / GPU / Battery diagnostics bar
+                DiagnosticsStrip()
+
                 // Language selector pill row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
