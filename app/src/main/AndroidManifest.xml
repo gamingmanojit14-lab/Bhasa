@@ -6,6 +6,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Used to display real-time Offline / Online connectivity status. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Used for voice-to-text microphone input requested at runtime when user taps the mic button. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".BhashaApplication"

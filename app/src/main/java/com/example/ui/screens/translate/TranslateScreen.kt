@@ -1,9 +1,13 @@
 package com.example.ui.screens.translate
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -33,6 +37,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
@@ -42,7 +47,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,17 +59,23 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.domain.model.SupportedLanguages
 import com.example.domain.model.TranslationError
@@ -84,11 +99,14 @@ import com.example.ui.components.ConnectivityPillBadge
 import com.example.ui.components.DiagnosticsStrip
 import com.example.ui.components.LanguagePickerBottomSheet
 import com.example.ui.components.LanguageSelectorPill
+import com.example.ui.components.TextToSpeechController
+import com.example.ui.components.VoiceInputController
 import com.example.ui.components.pressScale
 import com.example.ui.components.toUserMessage
 import com.example.ui.theme.BhashaThemeTokens
 import com.example.ui.theme.bilingualFontFamily
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class QuickPhrase(
     val text: String,
@@ -127,6 +145,90 @@ fun TranslateScreen(
     var showSourcePicker by remember { mutableStateOf(false) }
     var showTargetPicker by remember { mutableStateOf(false) }
     var justCopied by remember { mutableStateOf(false) }
+    var isListening by remember { mutableStateOf(false) }
+    var isSpeaking by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val currentInstantEnabled by rememberUpdatedState(uiState.instantTranslateEnabled)
+    val currentSourceLang by rememberUpdatedState(uiState.sourceLanguageCode)
+    val currentOnSourceTextChange by rememberUpdatedState(onSourceTextChange)
+    val currentOnTranslate by rememberUpdatedState(onTranslate)
+
+    val showMessage: (String) -> Unit = remember(scope, snackbarHostState) {
+        { message ->
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+    }
+
+    val voiceController = remember(context) {
+        VoiceInputController(
+            context = context,
+            onListeningChanged = { isListening = it },
+            onPartialResult = { partial -> currentOnSourceTextChange(partial) },
+            onFinalResult = { spokenText ->
+                currentOnSourceTextChange(spokenText)
+                if (!currentInstantEnabled) {
+                    currentOnTranslate()
+                }
+            },
+            onErrorMessage = showMessage
+        )
+    }
+
+    val ttsController = remember(context) {
+        TextToSpeechController(
+            context = context,
+            onSpeakingChanged = { isSpeaking = it },
+            onErrorMessage = showMessage
+        )
+    }
+
+    DisposableEffect(voiceController, ttsController) {
+        onDispose {
+            voiceController.release()
+            ttsController.release()
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            ttsController.stop()
+            keyboardController?.hide()
+            voiceController.start(currentSourceLang)
+        } else {
+            showMessage(context.getString(R.string.voice_permission_denied))
+        }
+    }
+
+    val onVoiceButtonClick: () -> Unit = {
+        if (isListening) {
+            voiceController.stop()
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                ttsController.stop()
+                keyboardController?.hide()
+                voiceController.start(uiState.sourceLanguageCode)
+            } else {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.translatedText) {
+        if (uiState.translatedText.isBlank() && isSpeaking) {
+            ttsController.stop()
+        }
+    }
 
     LaunchedEffect(justCopied) {
         if (justCopied) {
@@ -204,7 +306,11 @@ fun TranslateScreen(
                     )
                     AnimatedSwapButton(
                         enabled = uiState.canSwap,
-                        onClick = onSwapLanguages
+                        onClick = {
+                            ttsController.stop()
+                            voiceController.stop()
+                            onSwapLanguages()
+                        }
                     )
                     LanguageSelectorPill(
                         label = SupportedLanguages.displayNameFor(uiState.targetLanguageCode),
@@ -222,9 +328,16 @@ fun TranslateScreen(
                     detectedLanguageCode = uiState.detectedSourceLanguageCode,
                     instantTranslateEnabled = uiState.instantTranslateEnabled,
                     isTranslating = uiState.isTranslating,
+                    isListening = isListening,
                     onSourceTextChange = onSourceTextChange,
-                    onClear = onClearSourceText,
+                    onVoiceClick = onVoiceButtonClick,
+                    onClear = {
+                        ttsController.stop()
+                        voiceController.stop()
+                        onClearSourceText()
+                    },
                     onTranslate = {
+                        voiceController.stop()
                         keyboardController?.hide()
                         onTranslate()
                     }
@@ -326,6 +439,14 @@ fun TranslateScreen(
                         translatedText = uiState.translatedText,
                         targetLanguageCode = uiState.targetLanguageCode,
                         justCopied = justCopied,
+                        isSpeaking = isSpeaking,
+                        onSpeakToggle = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            ttsController.toggleSpeak(
+                                uiState.translatedText,
+                                uiState.targetLanguageCode
+                            )
+                        },
                         onCopy = {
                             onSaveCurrentToHistory()
                             copyToClipboard(context, uiState.translatedText)
@@ -341,6 +462,13 @@ fun TranslateScreen(
 
                 Spacer(Modifier.height(16.dp))
             }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
         }
     }
 
@@ -376,7 +504,9 @@ private fun SourceInputCard(
     detectedLanguageCode: String?,
     instantTranslateEnabled: Boolean,
     isTranslating: Boolean,
+    isListening: Boolean,
     onSourceTextChange: (String) -> Unit,
+    onVoiceClick: () -> Unit,
     onClear: () -> Unit,
     onTranslate: () -> Unit
 ) {
@@ -463,7 +593,21 @@ private fun SourceInputCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (instantTranslateEnabled) {
+                    if (isListening) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.testTag("voice_listening_badge")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.voice_listening_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else if (instantTranslateEnabled) {
                         Surface(
                             shape = CircleShape,
                             color = extended.offlineContainer,
@@ -490,7 +634,7 @@ private fun SourceInputCard(
                         }
                     }
 
-                    if (detectedLanguageCode != null && sourceLanguageCode == SupportedLanguages.AUTO_DETECT_CODE) {
+                    if (!isListening && detectedLanguageCode != null && sourceLanguageCode == SupportedLanguages.AUTO_DETECT_CODE) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -510,7 +654,7 @@ private fun SourceInputCard(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                    } else if (sourceText.isNotEmpty()) {
+                    } else if (!isListening && sourceText.isNotEmpty()) {
                         Text(
                             text = stringResource(R.string.char_count_format, sourceText.length),
                             style = MaterialTheme.typography.labelMedium,
@@ -519,43 +663,75 @@ private fun SourceInputCard(
                     }
                 }
 
-                Button(
-                    onClick = onTranslate,
-                    enabled = !isTranslating,
-                    interactionSource = buttonInteraction,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .pressScale(buttonInteraction, 0.96f)
-                        .testTag("translate_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (isTranslating) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.translating_label),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    } else {
+                    IconButton(
+                        onClick = onVoiceClick,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (isListening) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            contentColor = if (isListening) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        ),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("voice_input_button")
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Translate,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = if (isListening) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = stringResource(
+                                if (isListening) R.string.voice_stop_cd else R.string.voice_input_cd
+                            ),
+                            modifier = Modifier.size(22.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.action_translate),
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                    }
+
+                    Button(
+                        onClick = onTranslate,
+                        enabled = !isTranslating,
+                        interactionSource = buttonInteraction,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .pressScale(buttonInteraction, 0.96f)
+                            .testTag("translate_button")
+                    ) {
+                        if (isTranslating) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.translating_label),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.action_translate),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                 }
             }
@@ -568,6 +744,8 @@ private fun TranslatedOutputCard(
     translatedText: String,
     targetLanguageCode: String,
     justCopied: Boolean,
+    isSpeaking: Boolean,
+    onSpeakToggle: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -639,43 +817,69 @@ private fun TranslatedOutputCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
-                    onClick = onCopy,
+                    onClick = onSpeakToggle,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .testTag("copy_translation_button")
+                        .testTag("speak_translation_button")
                 ) {
                     Icon(
-                        imageVector = if (justCopied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
-                        contentDescription = null,
-                        tint = if (justCopied) extended.offlineAccent else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = stringResource(
+                            if (isSpeaking) R.string.tts_stop_cd else R.string.tts_listen_cd
+                        ),
+                        tint = if (isSpeaking) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(
-                            if (justCopied) R.string.action_copied else R.string.action_copy
+                            if (isSpeaking) R.string.tts_stop else R.string.tts_listen
                         ),
-                        color = if (justCopied) extended.offlineAccent else MaterialTheme.colorScheme.primary
+                        color = if (isSpeaking) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )
                 }
-                Spacer(Modifier.width(4.dp))
-                TextButton(
-                    onClick = onShare,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("share_translation_button")
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.action_share))
+                    TextButton(
+                        onClick = onCopy,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("copy_translation_button")
+                    ) {
+                        Icon(
+                            imageVector = if (justCopied) Icons.Rounded.Check else Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = if (justCopied) extended.offlineAccent else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (justCopied) R.string.action_copied else R.string.action_copy
+                            ),
+                            color = if (justCopied) extended.offlineAccent else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    TextButton(
+                        onClick = onShare,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("share_translation_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(text = stringResource(R.string.action_share))
+                    }
                 }
             }
         }

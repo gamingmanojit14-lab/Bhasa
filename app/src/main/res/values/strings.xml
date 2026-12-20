@@ -134,4 +134,23 @@
     <string name="diag_detail_battery">Battery</string>
     <string name="diag_charging">Charging</string>
     <string name="diag_gpu_disclaimer">GPU load is estimated from live UI frame timing (Choreographer); Android restricts raw hardware GPU counters for regular apps.</string>
+
+    <!-- Voice input & Text-to-Speech -->
+    <string name="voice_input_cd">Speak to translate</string>
+    <string name="voice_stop_cd">Stop listening</string>
+    <string name="voice_listening_label">Listening…</string>
+    <string name="voice_permission_denied">Microphone permission is required for voice translation.</string>
+    <string name="voice_error_unavailable">Speech recognition is not available on this device.</string>
+    <string name="voice_error_audio">Could not capture audio. Please try again.</string>
+    <string name="voice_error_no_speech">No speech detected. Please speak clearly and try again.</string>
+    <string name="voice_error_offline_pack">Offline voice recognition is unavailable for this language. Connect briefly or download its voice pack in Android settings.</string>
+    <string name="voice_error_language_unavailable">Voice input is not installed for the selected language on this device.</string>
+    <string name="voice_error_generic">Could not recognize speech. Please try again.</string>
+    <string name="tts_listen">Listen</string>
+    <string name="tts_stop">Stop</string>
+    <string name="tts_listen_cd">Listen to translated text</string>
+    <string name="tts_stop_cd">Stop speaking</string>
+    <string name="tts_error_unavailable">Text-to-speech is not available on this device.</string>
+    <string name="tts_error_language_missing">Voice pack for %1$s is not installed. Download it in Android Text-to-Speech settings.</string>
+    <string name="tts_error_generic">Could not play audio for this translation.</string>
 </resources>
