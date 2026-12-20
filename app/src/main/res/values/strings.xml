@@ -139,10 +139,12 @@
     <string name="voice_input_cd">Speak to translate</string>
     <string name="voice_stop_cd">Stop listening</string>
     <string name="voice_listening_label">Listening…</string>
+    <string name="voice_prompt_speak">Speak now to translate…</string>
     <string name="voice_permission_denied">Microphone permission is required for voice translation.</string>
     <string name="voice_error_unavailable">Speech recognition is not available on this device.</string>
     <string name="voice_error_audio">Could not capture audio. Please try again.</string>
     <string name="voice_error_no_speech">No speech detected. Please speak clearly and try again.</string>
+    <string name="voice_error_busy">Voice recognition is busy. Please wait a moment and try again.</string>
     <string name="voice_error_offline_pack">Offline voice recognition is unavailable for this language. Connect briefly or download its voice pack in Android settings.</string>
     <string name="voice_error_language_unavailable">Voice input is not installed for the selected language on this device.</string>
     <string name="voice_error_generic">Could not recognize speech. Please try again.</string>

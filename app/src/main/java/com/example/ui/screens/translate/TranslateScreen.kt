@@ -1,11 +1,14 @@
 package com.example.ui.screens.translate
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -152,6 +155,7 @@ fun TranslateScreen(
     val scope = rememberCoroutineScope()
     val currentInstantEnabled by rememberUpdatedState(uiState.instantTranslateEnabled)
     val currentSourceLang by rememberUpdatedState(uiState.sourceLanguageCode)
+    val currentIsOnline by rememberUpdatedState(uiState.isOnline)
     val currentOnSourceTextChange by rememberUpdatedState(onSourceTextChange)
     val currentOnTranslate by rememberUpdatedState(onTranslate)
 
@@ -164,15 +168,45 @@ fun TranslateScreen(
         }
     }
 
+    val deliverFinalSpokenText: (String) -> Unit = remember {
+        { spokenText ->
+            currentOnSourceTextChange(spokenText)
+            if (!currentInstantEnabled) {
+                currentOnTranslate()
+            }
+        }
+    }
+
+    val speechIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        isListening = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spokenText = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull { !it.isNullOrBlank() }
+                ?.trim()
+            if (!spokenText.isNullOrEmpty()) {
+                deliverFinalSpokenText(spokenText)
+            } else {
+                showMessage(context.getString(R.string.voice_error_no_speech))
+            }
+        }
+    }
+
     val voiceController = remember(context) {
         VoiceInputController(
             context = context,
             onListeningChanged = { isListening = it },
             onPartialResult = { partial -> currentOnSourceTextChange(partial) },
-            onFinalResult = { spokenText ->
-                currentOnSourceTextChange(spokenText)
-                if (!currentInstantEnabled) {
-                    currentOnTranslate()
+            onFinalResult = deliverFinalSpokenText,
+            onFallbackToIntent = { fallbackIntent ->
+                try {
+                    speechIntentLauncher.launch(fallbackIntent)
+                } catch (_: ActivityNotFoundException) {
+                    showMessage(context.getString(R.string.voice_error_unavailable))
+                } catch (_: SecurityException) {
+                    showMessage(context.getString(R.string.voice_permission_denied))
                 }
             },
             onErrorMessage = showMessage
@@ -200,7 +234,7 @@ fun TranslateScreen(
         if (granted) {
             ttsController.stop()
             keyboardController?.hide()
-            voiceController.start(currentSourceLang)
+            voiceController.start(currentSourceLang, currentIsOnline)
         } else {
             showMessage(context.getString(R.string.voice_permission_denied))
         }
@@ -217,7 +251,7 @@ fun TranslateScreen(
             if (granted) {
                 ttsController.stop()
                 keyboardController?.hide()
-                voiceController.start(uiState.sourceLanguageCode)
+                voiceController.start(uiState.sourceLanguageCode, uiState.isOnline)
             } else {
                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
@@ -308,7 +342,7 @@ fun TranslateScreen(
                         enabled = uiState.canSwap,
                         onClick = {
                             ttsController.stop()
-                            voiceController.stop()
+                            voiceController.cancel()
                             onSwapLanguages()
                         }
                     )
@@ -333,11 +367,11 @@ fun TranslateScreen(
                     onVoiceClick = onVoiceButtonClick,
                     onClear = {
                         ttsController.stop()
-                        voiceController.stop()
+                        voiceController.cancel()
                         onClearSourceText()
                     },
                     onTranslate = {
-                        voiceController.stop()
+                        voiceController.cancel()
                         keyboardController?.hide()
                         onTranslate()
                     }

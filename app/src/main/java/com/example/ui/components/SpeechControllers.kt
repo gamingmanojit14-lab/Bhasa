@@ -57,44 +57,81 @@ object SpeechLocales {
 }
 
 /**
- * Lifecycle-safe wrapper around Android's on-device [SpeechRecognizer].
- * Prefers offline speech recognition when installed on the device.
+ * Lifecycle-safe wrapper around Android's [SpeechRecognizer].
+ *
+ * Fixes key reliability issues:
+ * - Destroys any previous recognizer synchronously on the main thread before creating a new one
+ *   (prevents an async destroy runnable from wiping out the newly started session).
+ * - Guards all callbacks with a session token so stale callbacks cannot corrupt active state.
+ * - Sets [RecognizerIntent.EXTRA_PREFER_OFFLINE] only when offline, avoiding failures on online
+ *   devices that lack downloaded offline voice packs.
+ * - Retries fallback locales (e.g. `bn-BD` -> `bn-IN`) when a regional voice pack is missing.
+ * - Invokes [onFallbackToIntent] when inline [SpeechRecognizer] is unavailable or returns a
+ *   service/client/busy error so the UI can fall back to the system speech prompt dialog.
  */
 class VoiceInputController(
     context: Context,
     private val onListeningChanged: (Boolean) -> Unit,
     private val onPartialResult: (String) -> Unit,
     private val onFinalResult: (String) -> Unit,
+    private val onFallbackToIntent: (Intent) -> Unit,
     private val onErrorMessage: (String) -> Unit
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
+    private var isUserStopped = false
+    private var hasDeliveredFinal = false
+    private var activeSessionId = 0
+    private var currentCandidates: List<String> = emptyList()
+    private var currentCandidateIndex = 0
+    private var currentIsOnline = false
+    private var isReleased = false
 
-    fun start(languageCode: String) {
-        if (isListening) {
-            stop()
-            return
+    fun start(languageCode: String, isOnline: Boolean) {
+        runOnMain {
+            if (isReleased) return@runOnMain
+            if (isListening) {
+                stop()
+                return@runOnMain
+            }
+
+            currentCandidates = SpeechLocales.candidatesFor(languageCode)
+                .map { it.toLanguageTag() }
+                .distinct()
+            currentCandidateIndex = 0
+            currentIsOnline = isOnline
+            isUserStopped = false
+            hasDeliveredFinal = false
+
+            if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+                launchIntentFallback(currentCandidates.first(), currentIsOnline)
+                return@runOnMain
+            }
+
+            startWithCandidate(currentCandidates[currentCandidateIndex], currentIsOnline)
         }
+    }
 
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
-            onErrorMessage(appContext.getString(R.string.voice_error_unavailable))
-            return
-        }
+    private fun startWithCandidate(languageTag: String, isOnline: Boolean) {
+        val sessionId = ++activeSessionId
+        destroyRecognizerNow()
 
-        releaseRecognizer()
         val recognizer = try {
             SpeechRecognizer.createSpeechRecognizer(appContext)
         } catch (_: Exception) {
-            onErrorMessage(appContext.getString(R.string.voice_error_unavailable))
+            setListening(false)
+            launchIntentFallback(languageTag, isOnline)
             return
         }
 
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                isListening = true
-                onListeningChanged(true)
+                runOnMain {
+                    if (isReleased || sessionId != activeSessionId) return@runOnMain
+                    setListening(true)
+                }
             }
 
             override fun onBeginningOfSpeech() = Unit
@@ -102,46 +139,106 @@ class VoiceInputController(
             override fun onBufferReceived(buffer: ByteArray?) = Unit
 
             override fun onEndOfSpeech() {
-                isListening = false
-                onListeningChanged(false)
+                runOnMain {
+                    if (isReleased || sessionId != activeSessionId) return@runOnMain
+                    setListening(false)
+                }
             }
 
             override fun onError(error: Int) {
-                isListening = false
-                onListeningChanged(false)
-                val messageRes = when (error) {
-                    SpeechRecognizer.ERROR_AUDIO -> R.string.voice_error_audio
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.voice_permission_denied
-                    SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.voice_error_no_speech
-                    SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> R.string.voice_error_offline_pack
-                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> R.string.voice_error_language_unavailable
-                    else -> R.string.voice_error_generic
+                runOnMain {
+                    if (isReleased || sessionId != activeSessionId) return@runOnMain
+                    setListening(false)
+
+                    // Suppress expected cancellation errors when the user manually tapped stop.
+                    if (isUserStopped && (
+                            error == SpeechRecognizer.ERROR_NO_MATCH ||
+                                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                                error == SpeechRecognizer.ERROR_CLIENT
+                            )
+                    ) {
+                        isUserStopped = false
+                        destroyRecognizerNow()
+                        return@runOnMain
+                    }
+
+                    // If a final result was already delivered, ignore trailing errors.
+                    if (hasDeliveredFinal) {
+                        destroyRecognizerNow()
+                        return@runOnMain
+                    }
+
+                    // Try next regional locale candidate (e.g., bn-BD -> bn-IN) if language is missing.
+                    if ((error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                            error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) &&
+                        currentCandidateIndex + 1 < currentCandidates.size
+                    ) {
+                        currentCandidateIndex++
+                        startWithCandidate(currentCandidates[currentCandidateIndex], currentIsOnline)
+                        return@runOnMain
+                    }
+
+                    destroyRecognizerNow()
+
+                    // On service/client/busy errors, fall back to Android's built-in speech dialog.
+                    if (error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                        error == SpeechRecognizer.ERROR_SERVER ||
+                        error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                    ) {
+                        launchIntentFallback(languageTag, isOnline)
+                        return@runOnMain
+                    }
+
+                    val messageRes = when (error) {
+                        SpeechRecognizer.ERROR_AUDIO -> R.string.voice_error_audio
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> R.string.voice_permission_denied
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> R.string.voice_error_no_speech
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> R.string.voice_error_offline_pack
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> R.string.voice_error_language_unavailable
+                        else -> R.string.voice_error_generic
+                    }
+                    onErrorMessage(appContext.getString(messageRes))
                 }
-                onErrorMessage(appContext.getString(messageRes))
             }
 
             override fun onResults(results: Bundle?) {
-                isListening = false
-                onListeningChanged(false)
-                val best = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                if (!best.isNullOrEmpty()) {
-                    onFinalResult(best)
+                runOnMain {
+                    if (isReleased || sessionId != activeSessionId) return@runOnMain
+                    setListening(false)
+                    if (hasDeliveredFinal) return@runOnMain
+
+                    val best = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull { !it.isNullOrBlank() }
+                        ?.trim()
+
+                    destroyRecognizerNow()
+                    if (!best.isNullOrEmpty()) {
+                        hasDeliveredFinal = true
+                        onFinalResult(best)
+                    } else if (!isUserStopped) {
+                        onErrorMessage(appContext.getString(R.string.voice_error_no_speech))
+                    }
+                    isUserStopped = false
                 }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                if (!partial.isNullOrEmpty()) {
-                    onPartialResult(partial)
+                runOnMain {
+                    if (isReleased || sessionId != activeSessionId || hasDeliveredFinal || isUserStopped) {
+                        return@runOnMain
+                    }
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull { !it.isNullOrBlank() }
+                        ?.trim()
+                    if (!partial.isNullOrEmpty()) {
+                        onPartialResult(partial)
+                    }
                 }
             }
 
@@ -149,50 +246,113 @@ class VoiceInputController(
         })
 
         speechRecognizer = recognizer
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, SpeechLocales.primaryTagFor(languageCode))
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, SpeechLocales.primaryTagFor(languageCode))
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
+        val intent = buildRecognizeIntent(
+            languageTag = languageTag,
+            isOnline = isOnline,
+            includePartialResults = true
+        )
 
         try {
-            isListening = true
-            onListeningChanged(true)
+            setListening(true)
             recognizer.startListening(intent)
         } catch (_: Exception) {
-            isListening = false
-            onListeningChanged(false)
-            onErrorMessage(appContext.getString(R.string.voice_error_generic))
+            setListening(false)
+            destroyRecognizerNow()
+            launchIntentFallback(languageTag, isOnline)
         }
     }
 
+    /**
+     * Soft-stops listening so Android can finalize speech already spoken into [onFinalResult].
+     */
     fun stop() {
-        isListening = false
-        onListeningChanged(false)
-        runCatching { speechRecognizer?.stopListening() }
+        runOnMain {
+            if (!isListening && speechRecognizer == null) return@runOnMain
+            isUserStopped = true
+            setListening(false)
+            runCatching { speechRecognizer?.stopListening() }
+        }
+    }
+
+    /**
+     * Immediately cancels any active listening session without delivering results or errors.
+     */
+    fun cancel() {
+        runOnMain {
+            activeSessionId++
+            isUserStopped = true
+            setListening(false)
+            destroyRecognizerNow()
+        }
     }
 
     fun release() {
-        isListening = false
-        onListeningChanged(false)
-        releaseRecognizer()
+        runOnMain {
+            isReleased = true
+            activeSessionId++
+            isUserStopped = true
+            setListening(false)
+            destroyRecognizerNow()
+        }
     }
 
-    private fun releaseRecognizer() {
-        mainHandler.post {
-            runCatching { speechRecognizer?.cancel() }
-            runCatching { speechRecognizer?.destroy() }
-            speechRecognizer = null
+    private fun launchIntentFallback(languageTag: String, isOnline: Boolean) {
+        val intent = buildRecognizeIntent(
+            languageTag = languageTag,
+            isOnline = isOnline,
+            includePartialResults = false
+        ).apply {
+            putExtra(RecognizerIntent.EXTRA_PROMPT, appContext.getString(R.string.voice_prompt_speak))
+        }
+        onFallbackToIntent(intent)
+    }
+
+    private fun buildRecognizeIntent(
+        languageTag: String,
+        isOnline: Boolean,
+        includePartialResults: Boolean
+    ): Intent {
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, includePartialResults)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
+            if (!isOnline) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
+        }
+    }
+
+    private fun setListening(listening: Boolean) {
+        if (isListening != listening) {
+            isListening = listening
+            onListeningChanged(listening)
+        }
+    }
+
+    private fun destroyRecognizerNow() {
+        val existing = speechRecognizer
+        speechRecognizer = null
+        if (existing != null) {
+            runCatching { existing.cancel() }
+            runCatching { existing.destroy() }
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
         }
     }
 }
 
 /**
  * Lifecycle-safe wrapper around Android's on-device [TextToSpeech] engine.
+ * All mutable state transitions are confined to the main thread to avoid init/release races.
  */
 class TextToSpeechController(
     context: Context,
@@ -203,56 +363,79 @@ class TextToSpeechController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var isInitialized = false
+    private var isInitializing = false
     private var isSpeaking = false
+    private var isReleased = false
     private var pendingSpeech: Pair<String, String>? = null
 
     init {
-        tts = TextToSpeech(appContext) { status ->
-            isInitialized = status == TextToSpeech.SUCCESS
-            if (!isInitialized) {
+        initEngine()
+    }
+
+    private fun initEngine() {
+        if (isReleased || isInitializing) return
+        isInitializing = true
+        val created = try {
+            TextToSpeech(appContext) { status ->
                 mainHandler.post {
-                    onErrorMessage(appContext.getString(R.string.tts_error_unavailable))
+                    isInitializing = false
+                    if (isReleased) return@post
+
+                    isInitialized = status == TextToSpeech.SUCCESS
+                    if (!isInitialized) {
+                        val queued = pendingSpeech != null
+                        pendingSpeech = null
+                        if (queued) {
+                            onErrorMessage(appContext.getString(R.string.tts_error_unavailable))
+                        }
+                        return@post
+                    }
+
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            mainHandler.post {
+                                if (isReleased) return@post
+                                setSpeaking(true)
+                            }
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            mainHandler.post {
+                                if (isReleased) return@post
+                                setSpeaking(false)
+                            }
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            mainHandler.post {
+                                if (isReleased) return@post
+                                setSpeaking(false)
+                                onErrorMessage(appContext.getString(R.string.tts_error_generic))
+                            }
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            mainHandler.post {
+                                if (isReleased) return@post
+                                setSpeaking(false)
+                                onErrorMessage(appContext.getString(R.string.tts_error_generic))
+                            }
+                        }
+                    })
+
+                    pendingSpeech?.let { (text, langCode) ->
+                        pendingSpeech = null
+                        speak(text, langCode)
+                    }
                 }
-                return@TextToSpeech
             }
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                    mainHandler.post {
-                        isSpeaking = true
-                        onSpeakingChanged(true)
-                    }
-                }
-
-                override fun onDone(utteranceId: String?) {
-                    mainHandler.post {
-                        isSpeaking = false
-                        onSpeakingChanged(false)
-                    }
-                }
-
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {
-                    mainHandler.post {
-                        isSpeaking = false
-                        onSpeakingChanged(false)
-                        onErrorMessage(appContext.getString(R.string.tts_error_generic))
-                    }
-                }
-
-                override fun onError(utteranceId: String?, errorCode: Int) {
-                    mainHandler.post {
-                        isSpeaking = false
-                        onSpeakingChanged(false)
-                        onErrorMessage(appContext.getString(R.string.tts_error_generic))
-                    }
-                }
-            })
-
-            pendingSpeech?.let { (text, langCode) ->
-                pendingSpeech = null
-                mainHandler.post { speak(text, langCode) }
-            }
+        } catch (_: Exception) {
+            isInitializing = false
+            isInitialized = false
+            null
         }
+        tts = created
     }
 
     fun toggleSpeak(text: String, languageCode: String) {
@@ -264,23 +447,34 @@ class TextToSpeechController(
     }
 
     fun speak(text: String, languageCode: String) {
+        if (isReleased) return
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
 
-        val engine = tts
-        if (engine == null) {
-            onErrorMessage(appContext.getString(R.string.tts_error_unavailable))
+        if (tts == null || (!isInitialized && !isInitializing)) {
+            pendingSpeech = trimmed to languageCode
+            initEngine()
+            if (tts == null) {
+                pendingSpeech = null
+                onErrorMessage(appContext.getString(R.string.tts_error_unavailable))
+            }
             return
         }
+
         if (!isInitialized) {
             pendingSpeech = trimmed to languageCode
             return
         }
 
+        val engine = tts ?: return
         val candidates = SpeechLocales.candidatesFor(languageCode)
         var languageReady = false
         for (locale in candidates) {
-            val result = engine.setLanguage(locale)
+            val result = try {
+                engine.setLanguage(locale)
+            } catch (_: Exception) {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
             if (result != TextToSpeech.LANG_MISSING_DATA &&
                 result != TextToSpeech.LANG_NOT_SUPPORTED
             ) {
@@ -296,26 +490,41 @@ class TextToSpeechController(
         }
 
         val utteranceId = UUID.randomUUID().toString()
-        val status = engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        val status = try {
+            engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        } catch (_: Exception) {
+            TextToSpeech.ERROR
+        }
         if (status != TextToSpeech.SUCCESS) {
+            setSpeaking(false)
             onErrorMessage(appContext.getString(R.string.tts_error_generic))
         }
     }
 
     fun stop() {
         pendingSpeech = null
-        isSpeaking = false
-        onSpeakingChanged(false)
+        setSpeaking(false)
         runCatching { tts?.stop() }
     }
 
     fun release() {
+        isReleased = true
         pendingSpeech = null
-        isSpeaking = false
-        onSpeakingChanged(false)
-        runCatching { tts?.stop() }
-        runCatching { tts?.shutdown() }
+        setSpeaking(false)
+        val engine = tts
         tts = null
         isInitialized = false
+        isInitializing = false
+        if (engine != null) {
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+        }
+    }
+
+    private fun setSpeaking(speaking: Boolean) {
+        if (isSpeaking != speaking) {
+            isSpeaking = speaking
+            onSpeakingChanged(speaking)
+        }
     }
 }
